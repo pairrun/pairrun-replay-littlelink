@@ -1,0 +1,168 @@
+# Replays upstream pull requests with pairrun (pairrun M37). Each line of
+# replay/pairs.tsv is one pull request: its base commit and its merge commit,
+# each with replay/overlay/ added (pairrun.yml, flows, seed). pairrun compares
+# the two on one machine, like it would on the pull request itself.
+#
+# Nothing here talks to the upstream repository: results stay in this fork's
+# artifacts and on its `data` branch.
+name: replay
+on:
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: 'Which lines of replay/pairs.tsv to run: a regular expression for the id, like aa|pr|plant or aa0[1-5]'
+        type: string
+        required: true
+      parallel:
+        description: 'Jobs at once (keep the account under its 20-job limit)'
+        type: number
+        default: 3
+      mode:
+        description: 'full or quick'
+        type: choice
+        options: [full, quick]
+        default: full
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-26.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          IDS: ${{ inputs.ids }}
+        run: |
+          set -euo pipefail
+          matrix=$(awk -F'\t' -v re="^($IDS)" '$1 ~ re' replay/pairs.tsv |
+            jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {id: .[0], pr: .[1], base: .[2], merged: .[3], plant: (.[5] // "")})')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "$matrix" | jq -r '.[] | "\(.id) \(.base[0:9])..\(.merged[0:9])"'
+
+  replay:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.parallel) }}
+      matrix:
+        pair: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.pair.id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: make the two commits
+        id: commits
+        env:
+          BASE: ${{ matrix.pair.base }}
+          MERGED: ${{ matrix.pair.merged }}
+          PLANT: ${{ matrix.pair.plant }}
+        run: |
+          set -euo pipefail
+          echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+          git config user.name replay && git config user.email replay@invalid
+          cp -a replay "$RUNNER_TEMP/kit"
+          read -r b p < <("$RUNNER_TEMP/kit/make-commits.sh" "$BASE" "$MERGED" "$PLANT")
+          echo "b=$b" >> "$GITHUB_OUTPUT"
+          echo "p=$p" >> "$GITHUB_OUTPUT"
+          git diff --stat "$b" "$p" | tail -1
+          lscpu | grep -E 'Model name|^CPU\(s\)' || true
+      # pairrun 1.4.0, pinned by commit (the v1.4.0 tag), installed from npm.
+      - uses: abhinav077/pairrun@99a59b3aad90600bb88e4dbcd3afe7298ebcfcd6 # v1.4.0
+        id: pairrun
+        with:
+          base: ${{ steps.commits.outputs.b }}
+          pr: ${{ steps.commits.outputs.p }}
+          mode: ${{ inputs.mode }}
+          pairrun-version: 1.4.0
+          artifact-suffix: -${{ matrix.pair.id }}
+          retention-days: 90
+          cache: false
+      - name: save the summary
+        if: ${{ !cancelled() }}
+        env:
+          ID: ${{ matrix.pair.id }}
+          PR: ${{ matrix.pair.pr }}
+          BASE: ${{ matrix.pair.base }}
+          MERGED: ${{ matrix.pair.merged }}
+          B: ${{ steps.commits.outputs.b }}
+          P: ${{ steps.commits.outputs.p }}
+          OUTCOME: ${{ steps.pairrun.outputs.outcome }}
+          CODE: ${{ steps.pairrun.outputs.exit-code }}
+          RESULT_DIR: ${{ steps.pairrun.outputs.result-dir }}
+          REPORT_FILE: ${{ steps.pairrun.outputs.report-file }}
+          MODE: ${{ inputs.mode }}
+          STARTED: ${{ steps.commits.outputs.started }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/replay-out/$ID"
+          mkdir -p "$out"
+          cpu=$(lscpu | sed -n 's/^Model name: *//p' | head -1)
+          jq -n --arg id "$ID" --arg pr "$PR" --arg base "$BASE" --arg merged "$MERGED" \
+            --arg b "$B" --arg p "$P" --arg outcome "${OUTCOME:-none}" --arg code "${CODE:-}" \
+            --arg mode "$MODE" --arg cpu "$cpu" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            --arg finished "$(date -u +%FT%TZ)" --arg image "${ImageVersion:-}" \
+            --argjson minutes "$(( ($(date +%s) - ${STARTED:-$(date +%s)}) / 6 ))" \
+            '{id: $id, pr: $pr, base: $base, merged: $merged, b: $b, p: $p, outcome: $outcome,
+              exitCode: $code, mode: $mode, cpu: $cpu, run: $run, attempt: $attempt, finished: $finished, image: $image, minutes: ($minutes / 10)}' > "$out/summary.json"
+          if [ -n "${RESULT_DIR:-}" ] && [ -d "$RESULT_DIR" ]; then
+            cp "$RESULT_DIR/comment.md" "$out/" 2>/dev/null || true
+            if [ -f "$RESULT_DIR/result.json" ]; then gzip -9c "$RESULT_DIR/result.json" > "$out/result.json.gz"; fi
+          fi
+          if [ -n "${REPORT_FILE:-}" ] && [ -f "$REPORT_FILE" ]; then cp "$REPORT_FILE" "$out/report.json"; fi
+          cat "$out/summary.json"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: replay-${{ matrix.pair.id }}
+          path: ${{ runner.temp }}/replay-out
+          retention-days: 90
+
+  collect:
+    needs: replay
+    if: ${{ always() && needs.replay.result != 'skipped' }}
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    concurrency:
+      group: replay-collect
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: replay-*
+          path: incoming
+          merge-multiple: true
+      - name: commit to the data branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          git init -q data && cd data
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          if git fetch -q --depth 1 origin data; then git checkout -q -b data FETCH_HEAD; else git checkout -q --orphan data; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898281+github-actions[bot]@users.noreply.github.com'
+          mkdir -p results
+          for dir in ../incoming/*/; do
+            id=$(basename "$dir")
+            rm -rf "results/$id" && cp -a "$dir" "results/$id"
+          done
+          # One line per pair, newest result wins.
+          jq -c . results/*/summary.json | jq -s -c 'sort_by(.id) | .[]' > runs.jsonl
+          git add -A
+          git commit -q -m "replay results from run $GITHUB_RUN_ID" || exit 0
+          for try in 1 2 3 4 5; do
+            git push -q origin HEAD:data && exit 0
+            git fetch -q --depth 1 origin data && git rebase -q FETCH_HEAD || true
+            sleep $((try * 5))
+          done
+          exit 1
