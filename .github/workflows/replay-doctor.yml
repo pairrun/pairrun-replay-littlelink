@@ -39,7 +39,7 @@ jobs:
           echo "Checking upstream $sha (with overlay: $b)"
       - name: install pairrun and its browser
         run: |
-          npm install --global --ignore-scripts pairrun@1.4.0
+          npm install --global --ignore-scripts pairrun@1.4.1
           (cd "$(npm root --global)/pairrun" && npx --no-install playwright install --with-deps chromium)
       - name: pairrun doctor
         run: pairrun doctor

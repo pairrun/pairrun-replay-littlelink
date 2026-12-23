@@ -1,0 +1,13 @@
+# From `pairrun init --yes` (1.4.1). Changes by hand are marked (hand).
+version: 1
+
+app:
+  build: yarn install --frozen-lockfile && yarn build
+  # (hand) start: the app reads its links from the environment, and shows an empty page without any.
+  start: . ./perf/links.sh && yarn start
+  ready: /
+
+flows:
+  - perf/home.spec.ts
+
+blocking: on
