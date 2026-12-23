@@ -43,3 +43,4 @@ aa32	-	f9b6110347cf888d597fbbe00884d49b43ec8faf	f9b6110347cf888d597fbbe00884d49b
 aa33	-	f9b6110347cf888d597fbbe00884d49b43ec8faf	f9b6110347cf888d597fbbe00884d49b43ec8faf	A/A: the newest merged commit against itself
 aa34	-	f9b6110347cf888d597fbbe00884d49b43ec8faf	f9b6110347cf888d597fbbe00884d49b43ec8faf	A/A: the newest merged commit against itself
 try	-	f9b6110347cf888d597fbbe00884d49b43ec8faf	f9b6110347cf888d597fbbe00884d49b43ec8faf	A trial of the setup
+plant-slow	-	f9b6110347cf888d597fbbe00884d49b43ec8faf	f9b6110347cf888d597fbbe00884d49b43ec8faf	Plant: slow-handler	slow-handler.patch

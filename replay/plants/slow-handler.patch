@@ -1,0 +1,14 @@
+diff --git a/server.ts b/server.ts
+index 18e8ccc..c14c85c 100644
+--- a/server.ts
++++ b/server.ts
+@@ -37,7 +37,8 @@ app.prepare().then(() => {
+ 
+   server.disable('x-powered-by');
+ 
+-  server.use((req, res) => {
++  server.use(async (req, res) => {
++    if (req.path === '/') await new Promise((done) => setTimeout(done, 60));
+     return handle(req, res);
+   });
+ 
