@@ -1,4 +1,4 @@
-# What pairrun 1.4.1 makes of the app before any help by hand (RULES.md, section 4.1):
+# What pairrun 1.4.2 makes of the app before any help by hand (RULES.md, section 4.1):
 # `init --yes` with the setup it writes used as it is, and a run with no pairrun.yml.
 name: untouched
 on:
@@ -24,7 +24,7 @@ jobs:
         with:
           node-version: 24
       - name: install pairrun
-        run: npm install --global --ignore-scripts pairrun@1.4.1
+        run: npm install --global --ignore-scripts pairrun@1.4.2
       - name: pairrun init --yes
         run: |
           mkdir -p "$RUNNER_TEMP/out"
@@ -36,12 +36,12 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - name: a run with what init wrote
         id: pairrun
-        uses: abhinav077/pairrun@1c985e35281724c8136fa71d0d78afce562a9665 # 1.4.1 (its release branch)
+        uses: abhinav077/pairrun@e4282391e06a06273c969fee4ea6bde1b93d2095 # v1.4.2
         with:
           base: ${{ env.sha }}
           pr: ${{ env.sha }}
           mode: quick
-          pairrun-version: 1.4.1
+          pairrun-version: 1.4.2
           artifact-suffix: -init
           cache: false
       - if: ${{ always() }}
@@ -66,12 +66,12 @@ jobs:
           ref: ${{ inputs.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: abhinav077/pairrun@1c985e35281724c8136fa71d0d78afce562a9665 # 1.4.1 (its release branch)
+      - uses: abhinav077/pairrun@e4282391e06a06273c969fee4ea6bde1b93d2095 # v1.4.2
         id: pairrun
         with:
           base: ${{ inputs.sha }}
           pr: ${{ inputs.sha }}
-          pairrun-version: 1.4.1
+          pairrun-version: 1.4.2
           artifact-suffix: -no-config
           cache: false
       - if: ${{ always() }}
